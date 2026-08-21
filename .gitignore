@@ -9,3 +9,5 @@ venv/
 
 # Runtime data
 history.json
+liked.json
+cookies.txt
