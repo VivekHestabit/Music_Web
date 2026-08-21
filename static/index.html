@@ -411,6 +411,14 @@
   }
   .auto-row input:checked ~ .auto-label{ color:var(--amber); }
 
+  .btn-cluster{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    flex-wrap:wrap;
+    justify-content:flex-end;
+  }
+
   footer{
     text-align:center;
     color:var(--ink-dim);
@@ -509,13 +517,18 @@
 
     <div class="below-form">
       <label class="auto-row" for="autoSim" title="When a song ends, queue a similar track based on the last one played">
-        <input type="checkbox" id="autoSim">
+        <input type="checkbox" id="autoSim" checked>
         <span class="auto-track"><span class="auto-knob"></span></span>
         <span class="auto-label">Autoplay similar ♥</span>
       </label>
-      <button class="action ghost" type="button" id="nextBtn" title="Queue a similar song based on the last one played">
-        Next song ⏭
-      </button>
+      <div class="btn-cluster">
+        <button class="action ghost" type="button" id="nextBtn" title="Queue a similar song based on the last one played">
+          Next song ⏭
+        </button>
+        <button class="action ghost" type="button" id="likedBtn" title="Play a random pick from your liked music">
+          From liked music ♫
+        </button>
+      </div>
     </div>
 
     <audio id="player" controls preload="none"></audio>
@@ -538,6 +551,7 @@ const playForm = document.getElementById('playForm');
 const songInput = document.getElementById('songInput');
 const playBtn = document.getElementById('playBtn');
 const nextBtn = document.getElementById('nextBtn');
+const likedBtn = document.getElementById('likedBtn');
 const player = document.getElementById('player');
 const autoSim = document.getElementById('autoSim');
 const voyage = document.getElementById('voyage');
@@ -575,6 +589,25 @@ let lastReadyQuery = null;
 let currentTitle = null;
 let pendingAutoplay = false;
 let currentStatus = 'idle';
+let bgTimer = null;
+
+function tryLoadBgVideo(){
+  if(bgTimer) clearInterval(bgTimer);
+  bgVideo.pause();
+  bgVideo.removeAttribute('src');
+  bgTimer = setInterval(async ()=>{
+    try{
+      const r = await fetch('/stream/now.mp4', {method:'HEAD'});
+      if(r.ok){
+        clearInterval(bgTimer);
+        bgTimer = null;
+        bgVideo.src = '/stream/now.mp4?t=' + Date.now();
+        bgVideo.classList.add('visible');
+        if(!player.paused) bgVideo.play().catch(()=>{});
+      }
+    }catch(e){}
+  }, 4000);
+}
 
 function primeAudio(){
   player.muted = true;
@@ -617,6 +650,10 @@ player.addEventListener('seeked', syncBgVideo);
 
 function setStatus(status, title, errorMsg, query){
   currentStatus = status;
+  if(status !== 'ready' && bgTimer){
+    clearInterval(bgTimer);
+    bgTimer = null;
+  }
   if(status === 'downloading'){ showVoyage(); } else { hideVoyage(); }
   npStatus.className = 'np-status ' + (status === 'error' ? 'error' : status === 'idle' ? 'idle' : '');
   if(status === 'idle'){
@@ -656,8 +693,7 @@ function setStatus(status, title, errorMsg, query){
     cover.src = '/stream/now.jpg?t=' + Date.now();
     cover.classList.remove('hidden');
     cover.onerror = ()=>{ cover.classList.add('hidden'); };
-    bgVideo.src = '/stream/now.mp4?t=' + Date.now();
-    bgVideo.classList.add('visible');
+    tryLoadBgVideo();
   } else if(status === 'error'){
     npStatus.textContent = 'Couldn\u2019t fetch that';
     npTitle.textContent = errorMsg || 'Unknown error';
@@ -678,7 +714,7 @@ async function pollStatus(){
     if(data.status === 'ready' && data.title !== lastReadyQuery){
       lastReadyQuery = data.title;
       currentTitle = data.title;
-      player.src = '/stream/now.mp3?t=' + Date.now();
+      player.src = '/stream/audio?t=' + Date.now();
       player.load();
       startPlayback();
     }
@@ -687,6 +723,7 @@ async function pollStatus(){
     } else {
       playBtn.disabled = false;
       nextBtn.disabled = false;
+      likedBtn.disabled = false;
     }
   }catch(e){
     pollTimer = setTimeout(pollStatus, 3000);
@@ -720,35 +757,42 @@ async function queueSong(song){
   }
 }
 
-async function queueSimilar(){
+async function queueFrom(endpoint, failMsg, pickingMsg){
   nextBtn.disabled = true;
+  likedBtn.disabled = true;
   playBtn.disabled = true;
   clearTimeout(pollTimer);
   lastReadyQuery = null;
   primeAudio();
-  setStatus('downloading', null, null, 'finding something similar…');
+  setStatus('downloading', null, null, pickingMsg);
   try{
-    const res = await fetch('/api/next', {method:'POST'});
+    const res = await fetch(endpoint, {method:'POST'});
     if(!res.ok){
-      const err = await res.json().catch(()=>({error:'Could not pick a similar song'}));
+      const err = await res.json().catch(()=>({error:failMsg}));
       setStatus('error', null, err.error, null);
       nextBtn.disabled = false;
+      likedBtn.disabled = false;
       playBtn.disabled = false;
       return false;
     }
     const data = await res.json();
-    npNow.textContent = 'similar to ' + (data.based_on || 'last song');
+    const label = data.title || data.query;
+    if(label) setStatus('downloading', null, null, label);
+    if(data.based_on) npNow.textContent = 'similar to ' + data.based_on;
+    else npNow.textContent = 'from your liked music';
     pollStatus();
     return true;
   }catch(e){
     setStatus('error', null, 'Could not reach the server', null);
     nextBtn.disabled = false;
+    likedBtn.disabled = false;
     playBtn.disabled = false;
     return false;
   }
 }
 
-nextBtn.addEventListener('click', ()=>queueSimilar());
+nextBtn.addEventListener('click', ()=>queueFrom('/api/next', 'Could not pick a similar song', 'finding something similar…'));
+likedBtn.addEventListener('click', ()=>queueFrom('/api/liked', 'Could not pick from your liked music', 'picking a favourite…'));
 
 playForm.addEventListener('submit', async (e)=>{
   e.preventDefault();
@@ -782,9 +826,15 @@ player.addEventListener('ended', ()=>{
   eq.classList.remove('playing');
   npNow.textContent = 'ended';
   bgVideo.pause();
-  if(autoSim.checked) queueSimilar();
+  if(autoSim.checked) queueFrom('/api/next', 'Could not pick a similar song', 'finding something similar…');
 });
 player.addEventListener('ratechange', ()=>{ bgVideo.playbackRate = player.playbackRate; });
+
+const AUTO_KEY = 'dial.autoplaySimilar';
+autoSim.checked = localStorage.getItem(AUTO_KEY) !== '0';
+autoSim.addEventListener('change', ()=>{
+  localStorage.setItem(AUTO_KEY, autoSim.checked ? '1' : '0');
+});
 
 setStatus('idle');
 </script>
