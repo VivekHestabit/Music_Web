@@ -231,6 +231,65 @@
     color:var(--ink-dim);
   }
 
+  /* --- Voyage scene, shown while fetching a track --- */
+  .voyage{
+    max-height:0;
+    opacity:0;
+    overflow:hidden;
+    margin-bottom:0;
+    transition:max-height 0.45s ease, opacity 0.45s ease, margin-bottom 0.45s ease;
+  }
+  .voyage.on{ max-height:210px; opacity:1; margin-bottom:22px; }
+  .voyage-frame{
+    border:1px solid var(--line);
+    border-radius:12px;
+    overflow:hidden;
+    background:linear-gradient(180deg, #161310 0%, #14120F 55%, #0F100E 100%);
+    box-shadow:0 12px 28px -18px rgba(0,0,0,0.7);
+  }
+  .voyage-frame svg{ display:block; width:100%; height:auto; }
+  .voyage-msg{
+    font-family:'JetBrains Mono',monospace;
+    font-size:11px;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    text-align:center;
+    color:var(--amber);
+    padding:10px 12px 12px;
+    border-top:1px solid var(--line);
+    background:rgba(0,0,0,0.25);
+    min-height:13px;
+  }
+  .star{ fill:#EDE6DC; animation:twinkle 2.6s ease-in-out infinite; }
+  @keyframes twinkle{ 0%,100%{ opacity:0.15; } 50%{ opacity:0.95; } }
+  .wave-back{
+    fill:#1C2724;
+    animation:drift 7s linear infinite;
+  }
+  .wave-front{
+    fill:#121A17;
+    animation:drift 4.5s linear infinite reverse;
+  }
+  @keyframes drift{ from{ transform:translateX(0); } to{ transform:translateX(-100px); } }
+  .boat-bob{
+    transform-box:fill-box;
+    transform-origin:center;
+    animation:bob 2.6s ease-in-out infinite alternate;
+  }
+  @keyframes bob{ from{ transform:translateY(0); } to{ transform:translateY(-4px); } }
+  .boat-rock{
+    transform-box:fill-box;
+    transform-origin:center bottom;
+    animation:rock 3.4s ease-in-out infinite alternate;
+  }
+  @keyframes rock{ from{ transform:rotate(-4deg); } to{ transform:rotate(4deg); } }
+  .flag{
+    transform-box:fill-box;
+    transform-origin:left center;
+    animation:flutter 1.1s ease-in-out infinite alternate;
+  }
+  @keyframes flutter{ from{ transform:rotate(-5deg) scaleX(1); } to{ transform:rotate(6deg) scaleX(0.82); } }
+
   form{ display:flex; gap:10px; }
   input[type=text]{
     flex:1;
@@ -407,6 +466,42 @@
       </div>
     </div>
 
+    <div class="voyage" id="voyage" aria-hidden="true">
+      <div class="voyage-frame">
+        <svg viewBox="0 0 400 112" preserveAspectRatio="xMidYMax slice">
+          <circle class="star" cx="52" cy="22" r="1.4"></circle>
+          <circle class="star" style="animation-delay:0.5s" cx="120" cy="14" r="1.1"></circle>
+          <circle class="star" style="animation-delay:1.2s" cx="205" cy="26" r="1.3"></circle>
+          <circle class="star" style="animation-delay:0.8s" cx="258" cy="10" r="1"></circle>
+          <circle class="star" style="animation-delay:1.7s" cx="308" cy="44" r="1.2"></circle>
+          <circle class="star" style="animation-delay:2s" cx="30" cy="48" r="1"></circle>
+          <circle cx="338" cy="27" r="20" fill="rgba(217,154,69,0.12)"></circle>
+          <circle cx="338" cy="27" r="13" fill="#E8DFCF"></circle>
+          <circle cx="333" cy="24" r="3" fill="#D8CDB8"></circle>
+          <circle cx="342" cy="31" r="2" fill="#D8CDB8"></circle>
+
+          <g transform="translate(200 14)">
+            <g class="boat-bob">
+              <g class="boat-rock">
+                <path class="flag" d="M0 23 l15 4 -15 4 z" fill="#E0614A"></path>
+                <rect x="-1.6" y="24" width="3.2" height="36" rx="1.4" fill="#7A6A52"></rect>
+                <path d="M2.5 29 L32 57 L2.5 57 Z" fill="#D99A45"></path>
+                <path d="M-3.5 35 L-24 57 L-3.5 57 Z" fill="#C9BCA8"></path>
+                <path d="M-28 59 L28 59 L21 71 L-21 71 Z" fill="#3A2E22"></path>
+                <circle cx="-11" cy="65" r="1.7" fill="#D99A45"></circle>
+                <circle cx="0" cy="65" r="1.7" fill="#D99A45"></circle>
+                <circle cx="11" cy="65" r="1.7" fill="#D99A45"></circle>
+              </g>
+            </g>
+          </g>
+
+          <path class="wave-back" d="M-200 80 q 25 -12 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 L 500 118 L -200 118 Z"></path>
+          <path class="wave-front" d="M-200 88 q 25 -13 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 L 500 118 L -200 118 Z"></path>
+        </svg>
+        <div class="voyage-msg" id="voyageMsg">hoisting the sails…</div>
+      </div>
+    </div>
+
     <form id="playForm">
       <input type="text" id="songInput" placeholder="e.g. Weekend -> Save your tears" autocomplete="off" autofocus>
       <button class="action" type="submit" id="playBtn">Play</button>
@@ -445,6 +540,35 @@ const playBtn = document.getElementById('playBtn');
 const nextBtn = document.getElementById('nextBtn');
 const player = document.getElementById('player');
 const autoSim = document.getElementById('autoSim');
+const voyage = document.getElementById('voyage');
+const voyageMsg = document.getElementById('voyageMsg');
+
+const VOYAGE_MSGS = [
+  "hoisting the sails",
+  "scanning the horizon",
+  "following the trade winds",
+  "listening for the siren's song",
+  "charting a course to your track",
+  "battening down the hatches"
+];
+let msgTimer = null;
+
+function showVoyage(){
+  if(voyage.classList.contains('on')) return;
+  voyage.classList.add('on');
+  let i = 0;
+  voyageMsg.textContent = VOYAGE_MSGS[0] + '\u2026';
+  msgTimer = setInterval(()=>{
+    i = (i + 1) % VOYAGE_MSGS.length;
+    voyageMsg.textContent = VOYAGE_MSGS[i] + '\u2026';
+  }, 2400);
+}
+
+function hideVoyage(){
+  clearInterval(msgTimer);
+  msgTimer = null;
+  voyage.classList.remove('on');
+}
 
 let pollTimer = null;
 let lastReadyQuery = null;
@@ -493,6 +617,7 @@ player.addEventListener('seeked', syncBgVideo);
 
 function setStatus(status, title, errorMsg, query){
   currentStatus = status;
+  if(status === 'downloading'){ showVoyage(); } else { hideVoyage(); }
   npStatus.className = 'np-status ' + (status === 'error' ? 'error' : status === 'idle' ? 'idle' : '');
   if(status === 'idle'){
     npStatus.textContent = 'Idle';
