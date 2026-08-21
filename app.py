@@ -2,8 +2,8 @@
 Personal Jukebox — web UI around the existing yt-dlp + ffmpeg setup.
 
 Replaces the SSH + Termius + VLC workflow with a single browser page:
-type a song name, it downloads via yt-dlp into ~/stream/now.mp3 (same
-file your musicstream.service already serves) and plays it inline.
+type a song name, audio downloads via yt-dlp into ~/stream/now.m4a and
+plays inline; the background video is fetched afterwards.
 
 Run directly for testing:
     python3 app.py
@@ -15,22 +15,39 @@ import os
 import random
 import re
 import shutil
-import threading
 import subprocess
+import threading
+import time
 from datetime import datetime, timezone
 from flask import Flask, request, jsonify, send_from_directory
 
 app = Flask(__name__, static_folder="static", static_url_path="")
 
 STREAM_DIR = os.path.expanduser("~/stream")
-NOW_FILE = os.path.join(STREAM_DIR, "now.mp3")
+NOW_AUDIO = os.path.join(STREAM_DIR, "now.m4a")
 NOW_ART = os.path.join(STREAM_DIR, "now.jpg")
 NOW_VIDEO = os.path.join(STREAM_DIR, "now.mp4")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HISTORY_FILE = os.path.join(BASE_DIR, "history.json")
+LIKED_FILE = os.path.join(BASE_DIR, "liked.json")
 
-YTDLP = os.environ.get("YTDLP_PATH") or shutil.which("yt-dlp") or "/home/vivrz/.local/bin/yt-dlp"
+YTDLP = (
+    os.environ.get("YTDLP_PATH")
+    or shutil.which("yt-dlp")
+    or os.path.join(BASE_DIR, "venv", "bin", "yt-dlp")
+)
+COOKIES_FILE = os.path.join(BASE_DIR, "cookies.txt")
+
+
+def _extra_args():
+    """Args every yt-dlp call needs: login cookies (bot-check bypass) and
+    the EJS challenge solver (YouTube signature/n-challenge)."""
+    args = []
+    if os.path.exists(COOKIES_FILE):
+        args += ["--cookies", COOKIES_FILE]
+    args += ["--remote-components", "ejs:github"]
+    return args
 
 HISTORY_MAX = 6
 
@@ -77,21 +94,19 @@ def _download_song(query: str, video_id: str | None = None):
     _set_state(status="downloading", query=query, error=None, title=None)
     try:
         os.makedirs(STREAM_DIR, exist_ok=True)
-        for f in (NOW_FILE, NOW_ART, NOW_VIDEO):
+        for f in (NOW_AUDIO, NOW_ART, NOW_VIDEO):
             if os.path.exists(f):
                 os.remove(f)
+        for f in os.listdir(STREAM_DIR):
+            if f.startswith("now_audio."):
+                os.remove(os.path.join(STREAM_DIR, f))
 
         source = (
             f"https://www.youtube.com/watch?v={video_id}"
             if video_id else f"ytsearch1:{query}"
         )
-        cmd = [
-            YTDLP,
-            "-f", "bestvideo[height<=360]+bestaudio/best[height<=360]",
+        common = [
             source,
-            "--merge-output-format", "mp4",
-            "--force-overwrites",
-            "-o", os.path.join(STREAM_DIR, "now.%(ext)s"),
             "--print", "id",
             "--print", "title",
             "--no-simulate",
@@ -99,39 +114,44 @@ def _download_song(query: str, video_id: str | None = None):
             "--write-thumbnail",
             "--convert-thumbnails", "jpg",
             "-v",
-        ]
+        ] + _extra_args()
 
-        import time
+        audio_cmd = [
+            YTDLP,
+            "-f", "bestaudio[ext=m4a]/bestaudio",
+            "-o", os.path.join(STREAM_DIR, "now_audio.%(ext)s"),
+        ] + common
+
         result = None
-        for attempt in range(1, 6):
+        for attempt in range(1, 3):
             if attempt > 1:
                 time.sleep(2)
-            print(f"[dial] attempt {attempt}: {' '.join(cmd)}", flush=True)
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            print(f"[dial] attempt {attempt}: {' '.join(audio_cmd)}", flush=True)
+            result = subprocess.run(audio_cmd, capture_output=True, text=True, timeout=180)
             print(f"[dial] returncode: {result.returncode}", flush=True)
-            print(f"[dial] stdout:\n{result.stdout}", flush=True)
-            print(f"[dial] stderr:\n{result.stderr}", flush=True)
-            print(f"[dial] file exists after run: {os.path.exists(NOW_VIDEO)}", flush=True)
 
-            if result.returncode == 0 and os.path.exists(NOW_VIDEO):
+            if result.returncode == 0 and os.path.exists(NOW_AUDIO):
                 break
             print(f"[dial] attempt {attempt} failed, retrying...", flush=True)
 
-        if result.returncode != 0 or not os.path.exists(NOW_VIDEO):
+        audio_tmp = os.path.join(STREAM_DIR, "now_audio.m4a")
+        if not os.path.exists(audio_tmp):
+            audio_tmp = next(
+                (
+                    os.path.join(STREAM_DIR, f)
+                    for f in os.listdir(STREAM_DIR)
+                    if f.startswith("now_audio.") and not f.endswith(".jpg")
+                ),
+                None,
+            )
+        if result.returncode != 0 or not audio_tmp:
             err = (result.stderr or "").strip().splitlines()
-            raise RuntimeError(err[-1] if err else "yt-dlp failed with no error output after 5 attempts")
+            raise RuntimeError(err[-1] if err else "yt-dlp failed with no error output after 2 attempts")
 
-        extract = subprocess.run(
-            [
-                "ffmpeg", "-y", "-loglevel", "error",
-                "-i", NOW_VIDEO,
-                "-vn", "-acodec", "libmp3lame", "-q:a", "5",
-                NOW_FILE,
-            ],
-            capture_output=True, text=True, timeout=180,
-        )
-        if extract.returncode != 0 or not os.path.exists(NOW_FILE):
-            raise RuntimeError("ffmpeg audio extraction failed: " + (extract.stderr or "").strip()[-300:])
+        os.replace(audio_tmp, NOW_AUDIO)
+        art_tmp = os.path.join(STREAM_DIR, "now_audio.jpg")
+        if os.path.exists(art_tmp):
+            os.replace(art_tmp, NOW_ART)
 
         title_lines = [l for l in (result.stdout or "").strip().splitlines() if l.strip()]
         title = title_lines[-1] if title_lines else query
@@ -142,6 +162,22 @@ def _download_song(query: str, video_id: str | None = None):
 
         _record_play(query, _clean_title(title), dl_id)
         _set_state(status="ready", title=title, error=None)
+
+        def _fetch_video():
+            video_cmd = [
+                YTDLP,
+                "-f", "bestvideo[height<=360]+bestaudio/best[height<=360]",
+                "--merge-output-format", "mp4",
+                "--force-overwrites",
+                "-o", os.path.join(STREAM_DIR, "now.%(ext)s"),
+            ] + common
+            try:
+                out = subprocess.run(video_cmd, capture_output=True, text=True, timeout=300)
+                print(f"[dial] background video returncode: {out.returncode}", flush=True)
+            except Exception as e:
+                print(f"[dial] background video failed: {e}", flush=True)
+
+        threading.Thread(target=_fetch_video, daemon=True).start()
     except subprocess.TimeoutExpired:
         _set_state(status="error", error="Download timed out after 180s")
     except Exception as e:
@@ -156,11 +192,19 @@ def _read_history():
         return []
 
 
+def _read_liked():
+    try:
+        with open(LIKED_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+
+
 def _resolve_video_id(query: str) -> str | None:
     """Find a video id for an old history entry that has none."""
     try:
         out = subprocess.run(
-            [YTDLP, "--skip-download", "--no-warnings", "--print", "id", f"ytsearch1:{query}"],
+            [YTDLP, "--skip-download", "--no-warnings", "--print", "id", f"ytsearch1:{query}"] + _extra_args(),
             capture_output=True, text=True, timeout=60,
         )
         for line in (out.stdout or "").splitlines():
@@ -172,8 +216,15 @@ def _resolve_video_id(query: str) -> str | None:
     return None
 
 
+MIX_TTL = 600
+_MIX_CACHE = {}
+
+
 def _fetch_mix(seed_id: str):
     """Fetch YouTube's radio mix for a seed video — its 'similar songs'."""
+    cached = _MIX_CACHE.get(seed_id)
+    if cached and time.time() - cached[0] < MIX_TTL:
+        return cached[1]
     url = f"https://www.youtube.com/watch?v={seed_id}&list=RD{seed_id}"
     cmd = [
         YTDLP,
@@ -182,7 +233,7 @@ def _fetch_mix(seed_id: str):
         "-I", "1:31",
         "--print", "%(id)s\t%(title)s",
         url,
-    ]
+    ] + _extra_args()
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
     if out.returncode != 0:
         raise RuntimeError((out.stderr or "").strip().splitlines()[-1] if (out.stderr or "").strip() else "yt-dlp failed")
@@ -196,6 +247,7 @@ def _fetch_mix(seed_id: str):
             continue
         seen.add(vid)
         songs.append({"video_id": vid, "title": title})
+    _MIX_CACHE[seed_id] = (time.time(), songs)
     return songs
 
 
@@ -234,6 +286,20 @@ def next_song():
     return jsonify({"status": "downloading", "title": pick["title"], "based_on": seed_title})
 
 
+@app.route("/api/liked", methods=["POST"])
+def liked_song():
+    liked = _read_liked()
+    if not liked:
+        return jsonify({"error": "No liked songs list found"}), 400
+
+    pick = random.choice(liked)
+    query = f"{pick['song']} {pick.get('artist') or ''}".strip()
+
+    _set_state(status="downloading", query=query, error=None, title=None)
+    threading.Thread(target=_download_song, args=(query,), daemon=True).start()
+    return jsonify({"status": "downloading", "query": query})
+
+
 @app.route("/api/play", methods=["POST"])
 def play():
     data = request.get_json(force=True, silent=True) or {}
@@ -252,11 +318,11 @@ def status():
         return jsonify(dict(STATE))
 
 
-@app.route("/stream/now.mp3")
-def stream_now():
-    if not os.path.exists(NOW_FILE):
+@app.route("/stream/audio")
+def stream_audio():
+    if not os.path.exists(NOW_AUDIO):
         return jsonify({"error": "No track downloaded yet"}), 404
-    resp = send_from_directory(STREAM_DIR, "now.mp3", conditional=True)
+    resp = send_from_directory(STREAM_DIR, "now.m4a", conditional=True)
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
