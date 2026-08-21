@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dial — personal jukebox</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root{
+    --ink:#EDE6DC;
+    --ink-dim:#9C948A;
+    --bg:#12100F;
+    --bg-raised:#1B1816;
+    --amber:#D99A45;
+    --amber-dim:#8A6230;
+    --teal:#4C7A73;
+    --red:#E0614A;
+    --line:#2C2824;
+    --glow-amber:rgba(217,154,69,0.28);
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+
+  body{
+    min-height:100vh;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    padding:64px 20px 48px;
+    font-family:'Inter',sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(217,154,69,0.07), transparent 60%),
+      radial-gradient(800px 600px at 110% 110%, rgba(76,122,115,0.06), transparent 55%),
+      var(--bg);
+  }
+  body::before{
+    content:"";
+    position:fixed; inset:0;
+    background-image:radial-gradient(rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size:26px 26px;
+    pointer-events:none;
+  }
+  .bg-video{
+    position:fixed; inset:0;
+    width:100%; height:100%;
+    object-fit:cover;
+    opacity:0;
+    transition:opacity 0.6s ease;
+    z-index:-2;
+    pointer-events:none;
+  }
+  .bg-video.visible{ opacity:0.5; }
+  .bg-shade{
+    position:fixed; inset:0;
+    background:rgba(18,16,15,0.72);
+    z-index:-1;
+    pointer-events:none;
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:0.01ms !important; transition-duration:0.01ms !important;}
+  }
+
+  .wrap{ width:100%; max-width:560px; }
+
+  header{ margin-bottom:44px; }
+  .eyebrow{
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    letter-spacing:0.12em;
+    text-transform:uppercase;
+    color:var(--amber);
+    margin-bottom:12px;
+  }
+  h1{
+    font-family:'Fraunces',serif;
+    font-weight:600;
+    font-size:46px;
+    line-height:1.05;
+    margin:0 0 12px 0;
+    letter-spacing:-0.015em;
+    background:linear-gradient(180deg, #FFFFFF 0%, var(--ink) 55%);
+    -webkit-background-clip:text;
+    background-clip:text;
+    -webkit-text-fill-color:transparent;
+  }
+  .sub{ color:var(--ink-dim); font-size:14.5px; line-height:1.6; max-width:44ch; }
+
+  .panel{
+    position:relative;
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0) 40%), var(--bg-raised);
+    border:1px solid var(--line);
+    border-radius:18px;
+    padding:32px;
+    box-shadow:
+      0 1px 0 rgba(255,255,255,0.04) inset,
+      0 24px 48px -24px rgba(0,0,0,0.6);
+  }
+  .panel h2{
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    text-transform:uppercase;
+    letter-spacing:0.1em;
+    color:var(--ink-dim);
+    margin:0 0 24px 0;
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .panel h2 .dot{
+    width:6px;height:6px;border-radius:50%;
+    background:var(--teal);
+    display:inline-block;
+    box-shadow:0 0 8px rgba(76,122,115,0.8);
+  }
+
+  /* --- Dial / play control, the signature element --- */
+  .dial-row{
+    display:flex;
+    align-items:center;
+    gap:28px;
+    margin-bottom:26px;
+  }
+  .dial-row .cover{
+    width:88px; height:88px;
+    flex:none;
+    border-radius:14px;
+    object-fit:cover;
+    border:1px solid var(--line);
+    background:var(--bg-raised);
+    box-shadow:0 12px 28px -12px rgba(0,0,0,0.7);
+  }
+  .dial-row .cover.hidden{ display:none; }
+  .dial{
+    position:relative;
+    width:88px; height:88px;
+    flex:none;
+  }
+  .dial svg{ width:100%; height:100%; transform:rotate(-90deg); }
+  .dial circle.track{ fill:none; stroke:var(--line); stroke-width:3; }
+  .dial circle.progress{
+    fill:none; stroke:var(--amber); stroke-width:3;
+    stroke-linecap:round;
+    stroke-dasharray:226;
+    stroke-dashoffset:226;
+    filter:drop-shadow(0 0 6px var(--glow-amber));
+    transition:stroke-dashoffset 0.3s ease;
+  }
+  .dial.spinning circle.progress{
+    animation:tick 1.1s linear infinite;
+  }
+  @keyframes tick{
+    0%{ stroke-dashoffset:226; }
+    50%{ stroke-dashoffset:56; }
+    100%{ stroke-dashoffset:226; }
+  }
+  .dial-btn{
+    position:absolute; inset:0;
+    border:none; background:none;
+    cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    color:var(--ink);
+    transition:transform 0.15s ease;
+  }
+  .dial-btn svg.icon{ width:24px; height:24px; }
+  .dial-btn:not(:disabled):hover{
+    transform:scale(1.12);
+    color:var(--amber);
+  }
+  .dial-btn:not(:disabled):active{ transform:scale(0.95); }
+  .dial-btn:disabled{ cursor:default; opacity:0.5; }
+
+  .now-playing{ flex:1; min-width:0; }
+  .np-status{
+    font-family:'JetBrains Mono',monospace;
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:0.08em;
+    color:var(--amber);
+    margin-bottom:8px;
+  }
+  .np-status.idle{ color:var(--ink-dim); }
+  .np-status.error{ color:var(--red); }
+  .np-title{
+    font-family:'Fraunces',serif;
+    font-size:20px;
+    font-weight:500;
+    line-height:1.3;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .np-title.placeholder{ color:var(--ink-dim); font-style:italic; }
+
+  .np-meta{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin-top:10px;
+  }
+  .eq{
+    display:flex;
+    align-items:flex-end;
+    gap:3px;
+    height:14px;
+    opacity:0;
+    transition:opacity 0.3s ease;
+  }
+  .eq.playing{ opacity:1; }
+  .eq span{
+    width:3px;
+    height:100%;
+    border-radius:2px;
+    background:linear-gradient(180deg, var(--amber), var(--amber-dim));
+  }
+  .eq.playing span{ animation:eq-bounce 0.9s ease-in-out infinite; }
+  .eq.playing span:nth-child(2){ animation-delay:0.15s; }
+  .eq.playing span:nth-child(3){ animation-delay:0.3s; }
+  .eq.playing span:nth-child(4){ animation-delay:0.45s; }
+  .eq.playing span:nth-child(5){ animation-delay:0.6s; }
+  @keyframes eq-bounce{
+    0%,100%{ transform:scaleY(0.3); }
+    50%{ transform:scaleY(1); }
+  }
+  .np-now{
+    font-family:'JetBrains Mono',monospace;
+    font-size:11px;
+    letter-spacing:0.06em;
+    color:var(--ink-dim);
+  }
+
+  form{ display:flex; gap:10px; }
+  input[type=text]{
+    flex:1;
+    min-width:0;
+    background:rgba(0,0,0,0.35);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:13px 15px;
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    font-size:14.5px;
+    outline:none;
+    transition:border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  input[type=text]::placeholder{ color:var(--ink-dim); }
+  input[type=text]:hover{ border-color:#3A342E; }
+  input[type=text]:focus{
+    border-color:var(--amber);
+    box-shadow:0 0 0 3px var(--glow-amber);
+  }
+
+  button.action{
+    background:linear-gradient(180deg, #E5A95C, var(--amber));
+    color:#1B1611;
+    border:none;
+    border-radius:10px;
+    padding:13px 22px;
+    font-family:'Inter',sans-serif;
+    font-weight:600;
+    font-size:14.5px;
+    cursor:pointer;
+    box-shadow:0 8px 20px -8px var(--glow-amber);
+    transition:transform 0.12s ease, filter 0.12s ease;
+  }
+  button.action:hover{ filter:brightness(1.08); }
+  button.action:not(:disabled):active{ transform:translateY(1px); }
+  button.action:focus-visible{ outline:2px solid var(--ink); outline-offset:2px; }
+  button.action:disabled{
+    background:var(--amber-dim);
+    box-shadow:none;
+    cursor:default;
+    opacity:0.7;
+  }
+
+  audio{
+    width:100%;
+    margin-top:22px;
+  }
+  audio:not([src]){ display:none; }
+
+  .auto-row{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-top:16px;
+    cursor:pointer;
+    user-select:none;
+    width:max-content;
+  }
+  .auto-row input{ position:absolute; opacity:0; pointer-events:none; }
+  .auto-track{
+    width:34px; height:19px; flex:none;
+    border-radius:999px;
+    background:rgba(0,0,0,0.35);
+    border:1px solid var(--line);
+    position:relative;
+    transition:background 0.2s ease, border-color 0.2s ease;
+  }
+  .auto-knob{
+    position:absolute; top:2px; left:2px;
+    width:13px; height:13px;
+    border-radius:50%;
+    background:var(--ink-dim);
+    transition:transform 0.2s ease, background 0.2s ease;
+  }
+  .auto-row input:checked + .auto-track{
+    background:var(--glow-amber);
+    border-color:var(--amber-dim);
+  }
+  .auto-row input:checked + .auto-track .auto-knob{
+    transform:translateX(15px);
+    background:var(--amber);
+  }
+  .auto-row input:focus-visible + .auto-track{
+    outline:2px solid var(--ink); outline-offset:2px;
+  }
+  .auto-label{
+    font-family:'JetBrains Mono',monospace;
+    font-size:11.5px;
+    letter-spacing:0.05em;
+    color:var(--ink-dim);
+    transition:color 0.2s ease;
+  }
+  .auto-row input:checked ~ .auto-label{ color:var(--amber); }
+
+  footer{
+    text-align:center;
+    color:var(--ink-dim);
+    font-family:'JetBrains Mono',monospace;
+    font-size:11.5px;
+    margin-top:24px;
+  }
+
+  @media (max-width:480px){
+    body{ padding:40px 14px 32px; }
+    h1{ font-size:38px; }
+    .panel{ padding:24px; }
+    .dial-row{ gap:20px; }
+    form{ flex-direction:column; }
+    button.action{ width:100%; }
+  }
+</style>
+</head>
+<body>
+<video class="bg-video" id="bgVideo" loop muted playsinline></video>
+<div class="bg-shade"></div>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Self-hosted · on this Tailnet only</div>
+    <h1>Dial</h1>
+    <div class="sub">Type a song, it plays.</div>
+  </header>
+
+  <section class="panel">
+    <h2><span class="dot"></span>Now playing</h2>
+
+    <div class="dial-row">
+      <img class="cover hidden" id="cover" alt="Album artwork">
+      <div class="dial" id="dial">
+        <svg viewBox="0 0 84 84">
+          <circle class="track" cx="42" cy="42" r="36"></circle>
+          <circle class="progress" cx="42" cy="42" r="36"></circle>
+        </svg>
+        <button class="dial-btn" id="dialBtn" disabled aria-label="Play current track" title="Play current track">
+          <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+      </div>
+      <div class="now-playing">
+        <div class="np-status idle" id="npStatus">Idle</div>
+        <div class="np-title placeholder" id="npTitle">Nothing queued yet</div>
+        <div class="np-meta">
+          <div class="eq" id="eq" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <div class="np-now" id="npNow">not playing</div>
+        </div>
+      </div>
+    </div>
+
+    <form id="playForm">
+      <input type="text" id="songInput" placeholder="e.g. Weekend -> Save your tears" autocomplete="off" autofocus>
+      <button class="action" type="submit" id="playBtn">Play</button>
+    </form>
+
+    <label class="auto-row" for="autoSim" title="When a song ends, queue a similar track based on the last one played">
+      <input type="checkbox" id="autoSim">
+      <span class="auto-track"><span class="auto-knob"></span></span>
+      <span class="auto-label">Autoplay similar ♥</span>
+    </label>
+
+    <audio id="player" controls preload="none"></audio>
+  </section>
+
+  <footer>served from your Linux box over Tailscale — nothing leaves the tailnet</footer>
+
+</div>
+
+<script>
+const dial = document.getElementById('dial');
+const dialBtn = document.getElementById('dialBtn');
+const npStatus = document.getElementById('npStatus');
+const npTitle = document.getElementById('npTitle');
+const eq = document.getElementById('eq');
+const npNow = document.getElementById('npNow');
+const cover = document.getElementById('cover');
+const bgVideo = document.getElementById('bgVideo');
+const playForm = document.getElementById('playForm');
+const songInput = document.getElementById('songInput');
+const playBtn = document.getElementById('playBtn');
+const player = document.getElementById('player');
+const autoSim = document.getElementById('autoSim');
+
+let pollTimer = null;
+let lastReadyQuery = null;
+let currentTitle = null;
+let pendingAutoplay = false;
+let currentStatus = 'idle';
+
+function primeAudio(){
+  player.muted = true;
+  const p = player.play();
+  if(p && p.then){
+    p.then(()=>{ player.pause(); player.muted = false; })
+     .catch(()=>{ player.muted = false; });
+  } else {
+    player.muted = false;
+  }
+}
+
+function startPlayback(){
+  pendingAutoplay = true;
+  player.play().catch(()=>{
+    /* not buffered yet or blocked — canplay handler retries */
+  });
+}
+
+player.addEventListener('canplay', ()=>{
+  if(pendingAutoplay && player.paused){
+    player.play().catch(()=>{
+      pendingAutoplay = false;
+      eq.classList.remove('playing');
+      npNow.textContent = 'tap \u25B6 to start';
+    });
+  }
+});
+
+function syncBgVideo(){
+  if(!bgVideo.src || !isFinite(bgVideo.duration) || !player.duration) return;
+  const target = player.currentTime % bgVideo.duration;
+  if(Math.abs(bgVideo.currentTime - target) > 0.6){
+    try{ bgVideo.currentTime = target; }catch(e){}
+  }
+}
+
+player.addEventListener('timeupdate', syncBgVideo);
+player.addEventListener('seeked', syncBgVideo);
+
+function setStatus(status, title, errorMsg, query){
+  currentStatus = status;
+  npStatus.className = 'np-status ' + (status === 'error' ? 'error' : status === 'idle' ? 'idle' : '');
+  if(status === 'idle'){
+    npStatus.textContent = 'Idle';
+    npTitle.textContent = 'Nothing queued yet';
+    npTitle.classList.add('placeholder');
+    dial.classList.remove('spinning');
+    dialBtn.disabled = true;
+    eq.classList.remove('playing');
+    npNow.textContent = 'not playing';
+    cover.classList.add('hidden');
+    bgVideo.classList.remove('visible');
+    bgVideo.pause();
+    bgVideo.removeAttribute('src');
+    bgVideo.load();
+  } else if(status === 'downloading'){
+    npStatus.textContent = 'Fetching';
+    npTitle.textContent = query || '…';
+    npTitle.classList.remove('placeholder');
+    dial.classList.add('spinning');
+    dialBtn.disabled = true;
+    eq.classList.remove('playing');
+    npNow.textContent = 'fetching…';
+  } else if(status === 'ready'){
+    npStatus.textContent = 'Ready';
+    npTitle.textContent = title || query || 'Untitled';
+    npTitle.classList.remove('placeholder');
+    dial.classList.remove('spinning');
+    dialBtn.disabled = false;
+    if(player.paused){
+      eq.classList.remove('playing');
+      npNow.textContent = 'starting…';
+    } else {
+      eq.classList.add('playing');
+      npNow.textContent = 'now playing';
+    }
+    cover.src = '/stream/now.jpg?t=' + Date.now();
+    cover.classList.remove('hidden');
+    cover.onerror = ()=>{ cover.classList.add('hidden'); };
+    bgVideo.src = '/stream/now.mp4?t=' + Date.now();
+    bgVideo.classList.add('visible');
+  } else if(status === 'error'){
+    npStatus.textContent = 'Couldn\u2019t fetch that';
+    npTitle.textContent = errorMsg || 'Unknown error';
+    npTitle.classList.remove('placeholder');
+    dial.classList.remove('spinning');
+    dialBtn.disabled = true;
+    eq.classList.remove('playing');
+    npNow.textContent = 'not playing';
+  }
+}
+
+async function pollStatus(){
+  try{
+    const res = await fetch('/api/status');
+    const data = await res.json();
+    setStatus(data.status, data.title, data.error, data.query);
+
+    if(data.status === 'ready' && data.title !== lastReadyQuery){
+      lastReadyQuery = data.title;
+      currentTitle = data.title;
+      player.src = '/stream/now.mp3?t=' + Date.now();
+      player.load();
+      startPlayback();
+    }
+    if(data.status === 'downloading'){
+      pollTimer = setTimeout(pollStatus, 1500);
+    } else {
+      playBtn.disabled = false;
+    }
+  }catch(e){
+    pollTimer = setTimeout(pollStatus, 3000);
+  }
+}
+
+async function queueSong(song){
+  playBtn.disabled = true;
+  clearTimeout(pollTimer);
+  lastReadyQuery = null;
+  primeAudio();
+  setStatus('downloading', null, null, song);
+  try{
+    const res = await fetch('/api/play', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({song})
+    });
+    if(!res.ok){
+      const err = await res.json().catch(()=>({error:'Request failed'}));
+      setStatus('error', null, err.error, song);
+      playBtn.disabled = false;
+      return false;
+    }
+    pollStatus();
+    return true;
+  }catch(err){
+    setStatus('error', null, 'Could not reach the server', song);
+    playBtn.disabled = false;
+    return false;
+  }
+}
+
+async function queueSimilar(){
+  try{
+    const res = await fetch('/api/next', {method:'POST'});
+    if(!res.ok){
+      const err = await res.json().catch(()=>({error:'Could not pick a similar song'}));
+      autoSim.checked = false;
+      setStatus('error', null, err.error, null);
+      return;
+    }
+    const data = await res.json();
+    npNow.textContent = 'similar to ' + (data.based_on || 'last song');
+    pollStatus();
+  }catch(e){
+    setStatus('error', null, 'Could not reach the server', null);
+  }
+}
+
+playForm.addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const song = songInput.value.trim();
+  if(!song) return;
+  queueSong(song);
+});
+
+dialBtn.addEventListener('click', ()=>{
+  if(player.src) player.play().catch(()=>{});
+});
+
+player.addEventListener('play', ()=>{
+  pendingAutoplay = false;
+  if(currentStatus === 'downloading') return;
+  eq.classList.add('playing');
+  npNow.textContent = 'now playing';
+  if(bgVideo.src){
+    bgVideo.playbackRate = player.playbackRate;
+    syncBgVideo();
+    bgVideo.play().catch(()=>{});
+  }
+});
+player.addEventListener('pause', ()=>{
+  if(currentStatus === 'downloading') return;
+  eq.classList.remove('playing');
+  npNow.textContent = 'paused';
+  bgVideo.pause();
+});
+player.addEventListener('ended', ()=>{
+  eq.classList.remove('playing');
+  npNow.textContent = 'ended';
+  bgVideo.pause();
+  if(autoSim.checked) queueSimilar();
+});
+player.addEventListener('ratechange', ()=>{ bgVideo.playbackRate = player.playbackRate; });
+
+setStatus('idle');
+</script>
+</body>
+</html>
