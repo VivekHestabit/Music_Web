@@ -73,55 +73,6 @@
     pointer-events:none;
   }
 
-  /* --- Video mode: fullscreen playback --- */
-  body.video-mode{ overflow:hidden; overscroll-behavior:none; }
-  body.video-mode .video-stage{
-    z-index:60;
-    pointer-events:auto;
-  }
-  body.video-mode .bg-video.visible,
-  body.video-mode .bg-video{ opacity:1; }
-  body.video-mode .bg-shade,
-  body.video-mode header,
-  body.video-mode section.panel,
-  body.video-mode footer{ visibility:hidden; }
-  body.video-mode::before{ display:none; }
-
-  .vm-hud{
-    position:absolute; inset:0;
-    -webkit-user-select:none; user-select:none;
-    -webkit-touch-callout:none;
-  }
-  .vm-hud[hidden]{ display:none; }
-  body.video-mode .vm-hud[hidden]{ display:none; }
-  .vm-exit{
-    position:absolute;
-    top:calc(18px + env(safe-area-inset-top));
-    right:calc(18px + env(safe-area-inset-right));
-    background:rgba(18,16,15,0.55);
-    border-color:#3A342E;
-    backdrop-filter:blur(8px);
-    -webkit-backdrop-filter:blur(8px);
-  }
-  .vm-exit:not(:disabled):hover{ border-color:var(--amber); color:var(--amber); }
-  .vm-title{
-    position:absolute;
-    left:calc(18px + env(safe-area-inset-left));
-    bottom:calc(18px + env(safe-area-inset-bottom));
-    max-width:min(70vw, 520px);
-    font-family:'JetBrains Mono',monospace;
-    font-size:12px;
-    letter-spacing:0.08em;
-    text-transform:uppercase;
-    color:var(--ink);
-    background:rgba(18,16,15,0.55);
-    border:1px solid #3A342E;
-    border-radius:999px;
-    padding:9px 16px;
-    backdrop-filter:blur(8px);
-    -webkit-backdrop-filter:blur(8px);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  }
   @media (prefers-reduced-motion: reduce){
     *{animation-duration:0.01ms !important; transition-duration:0.01ms !important;}
   }
@@ -543,31 +494,11 @@
     header, footer{ display:none; }
   }
 
-  /* --- Video mode on phones: keep HUD clear of notch & home indicator --- */
-  @media (max-width:820px), (max-height:520px){
-    .vm-exit{
-      top:calc(12px + env(safe-area-inset-top));
-      right:calc(12px + env(safe-area-inset-right));
-      padding:11px 14px;
-      font-size:13px;
-    }
-    .vm-title{
-      left:calc(12px + env(safe-area-inset-left));
-      bottom:calc(12px + env(safe-area-inset-bottom));
-      max-width:min(72vw, 480px);
-      font-size:11px;
-      padding:8px 13px;
-    }
-  }
 </style>
 </head>
 <body>
 <div class="video-stage" id="videoStage">
   <video class="bg-video" id="bgVideo" loop muted playsinline></video>
-  <div class="vm-hud" id="vmHud" hidden>
-    <button class="action ghost vm-exit" id="vmExitBtn" type="button">Music mode &#9834;</button>
-    <div class="vm-title" id="vmTitle"></div>
-  </div>
 </div>
 <div class="bg-shade"></div>
 <div class="wrap">
@@ -659,9 +590,6 @@
           From liked music &#9834;
         </button>
       </div>
-      <button class="action ghost" type="button" id="videoModeBtn" title="Watch the background video fullscreen" disabled>
-        Video mode &#9974;
-      </button>
     </div>
 
     <audio id="player" controls preload="none"></audio>
@@ -689,11 +617,6 @@ const player = document.getElementById('player');
 const autoSim = document.getElementById('autoSim');
 const voyage = document.getElementById('voyage');
 const voyageMsg = document.getElementById('voyageMsg');
-const videoStage = document.getElementById('videoStage');
-const vmHud = document.getElementById('vmHud');
-const vmExitBtn = document.getElementById('vmExitBtn');
-const vmTitle = document.getElementById('vmTitle');
-const videoModeBtn = document.getElementById('videoModeBtn');
 
 const VOYAGE_MSGS = [
   "hoisting the sails",
@@ -722,76 +645,6 @@ function hideVoyage(){
   voyage.classList.remove('on');
 }
 
-/* --- Video mode: fullscreen playback of the background video --- */
-let videoModeOn = false;
-
-function hasBgVideo(){
-  return !!bgVideo.getAttribute('src') && bgVideo.classList.contains('visible');
-}
-
-function updateVideoModeBtn(){
-  const ok = hasBgVideo();
-  videoModeBtn.disabled = !ok;
-  if(!ok && videoModeOn) exitVideoMode();
-}
-
-function setVmTitle(t){
-  vmTitle.textContent = t || '';
-}
-
-function enterVideoMode(){
-  if(videoModeBtn.disabled || videoModeOn) return;
-  videoModeOn = true;
-  document.body.classList.add('video-mode');
-  setVmTitle(npTitle.textContent);
-  vmHud.hidden = false;
-  if(!player.paused && bgVideo.paused && bgVideo.getAttribute('src')){
-    bgVideo.playbackRate = player.playbackRate;
-    syncBgVideo();
-    bgVideo.play().catch(()=>{});
-  }
-  const el = document.documentElement;
-  const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
-  if(req){
-    try{
-      const p = req.call(el);
-      if(p && p.catch) p.catch(()=>{ /* stay in CSS immersive mode */ });
-    }catch(e){}
-  }
-}
-
-function exitVideoMode(){
-  if(!videoModeOn) return;
-  videoModeOn = false;
-  document.body.classList.remove('video-mode');
-  vmHud.hidden = true;
-  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-  if(fsEl){
-    const exit = document.exitFullscreen || document.webkitExitFullscreen;
-    if(exit){
-      try{
-        const p = exit.call(document);
-        if(p && p.catch) p.catch(()=>{});
-      }catch(e){}
-    }
-  }
-}
-
-videoModeBtn.addEventListener('click', enterVideoMode);
-vmExitBtn.addEventListener('click', exitVideoMode);
-/* tap anywhere in video mode to show/hide the HUD (iOS has no element fullscreen) */
-videoStage.addEventListener('click', (e)=>{
-  if(!videoModeOn) return;
-  if(e.target === vmExitBtn || vmExitBtn.contains(e.target)) return;
-  vmHud.hidden = !vmHud.hidden;
-});
-['fullscreenchange','webkitfullscreenchange'].forEach(ev=>{
-  document.addEventListener(ev, ()=>{
-    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-    if(!fsEl && videoModeOn) exitVideoMode();
-  });
-});
-
 let pollTimer = null;
 let lastReadyQuery = null;
 let currentTitle = null;
@@ -811,7 +664,6 @@ function tryLoadBgVideo(){
       bgTimer = null;
       bgVideo.src = '/stream/now.mp4?t=' + Date.now();
       bgVideo.classList.add('visible');
-      updateVideoModeBtn();
       if(!player.paused) bgVideo.play().catch(()=>{});
     }catch(e){}
   };
@@ -880,8 +732,6 @@ function setStatus(status, title, errorMsg, query){
     bgVideo.pause();
     bgVideo.removeAttribute('src');
     bgVideo.load();
-    updateVideoModeBtn();
-    exitVideoMode();
   } else if(status === 'downloading'){
     npStatus.textContent = 'Fetching';
     npTitle.textContent = query || '…';
@@ -906,7 +756,6 @@ function setStatus(status, title, errorMsg, query){
     cover.src = '/stream/now.jpg?t=' + Date.now();
     cover.classList.remove('hidden');
     cover.onerror = ()=>{ cover.classList.add('hidden'); };
-    setVmTitle(title || query || '');
     tryLoadBgVideo();
   } else if(status === 'error'){
     npStatus.textContent = 'Couldn\u2019t fetch that';
