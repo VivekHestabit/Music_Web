@@ -933,7 +933,7 @@ async function pollStatus(){
       startPlayback();
     }
     if(data.status === 'downloading'){
-      pollTimer = setTimeout(pollStatus, 1500);
+      pollTimer = setTimeout(pollStatus, 700);
     } else {
       playBtn.disabled = false;
       nextBtn.disabled = false;

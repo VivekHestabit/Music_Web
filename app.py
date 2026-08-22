@@ -143,14 +143,12 @@ def _download_song(query: str, video_id: str | None = None):
             "--print", "title",
             "--no-simulate",
             "--no-playlist",
-            "--write-thumbnail",
-            "--convert-thumbnails", "jpg",
             "-v",
         ] + _extra_args()
 
         def _fetch_video():
-            """Runs in parallel with the audio download so the background
-            video is ready at roughly the same time as the song."""
+            """Runs only after the song is saved so the audio gets the full
+            connection and playback starts before the video exists."""
             video_cmd = [
                 YTDLP,
                 "-f", "bestvideo[height<=360]+bestaudio/best[height<=360]",
@@ -164,15 +162,16 @@ def _download_song(query: str, video_id: str | None = None):
             except Exception as e:
                 print(f"[dial] background video failed: {e}", flush=True)
 
-        threading.Thread(target=_fetch_video, daemon=True).start()
-
         audio_cmd = [
             YTDLP,
             "-f", "bestaudio[ext=m4a]/bestaudio",
+            "--write-thumbnail",
+            "--convert-thumbnails", "jpg",
             "-o", os.path.join(STREAM_DIR, "now_audio.%(ext)s"),
         ] + common
 
         result = None
+        audio_tmp = None
         for attempt in range(1, 3):
             if attempt > 1:
                 time.sleep(2)
@@ -180,12 +179,6 @@ def _download_song(query: str, video_id: str | None = None):
             result = subprocess.run(audio_cmd, capture_output=True, text=True, timeout=180)
             print(f"[dial] returncode: {result.returncode}", flush=True)
 
-            if result.returncode == 0 and os.path.exists(NOW_AUDIO):
-                break
-            print(f"[dial] attempt {attempt} failed, retrying...", flush=True)
-
-        audio_tmp = os.path.join(STREAM_DIR, "now_audio.m4a")
-        if not os.path.exists(audio_tmp):
             audio_tmp = next(
                 (
                     os.path.join(STREAM_DIR, f)
@@ -194,6 +187,9 @@ def _download_song(query: str, video_id: str | None = None):
                 ),
                 None,
             )
+            if result.returncode == 0 and audio_tmp:
+                break
+            print(f"[dial] attempt {attempt} failed, retrying...", flush=True)
         if result.returncode != 0 or not audio_tmp:
             err = (result.stderr or "").strip().splitlines()
             raise RuntimeError(err[-1] if err else "yt-dlp failed with no error output after 2 attempts")
@@ -211,6 +207,7 @@ def _download_song(query: str, video_id: str | None = None):
         )
 
         _record_play(query, _clean_title(title), dl_id)
+        threading.Thread(target=_fetch_video, daemon=True).start()
         _set_state(status="ready", title=title, error=None)
     except subprocess.TimeoutExpired:
         _set_state(status="error", error="Download timed out after 180s")
