@@ -11,6 +11,7 @@ Or install as a systemd service — see SETUP.md.
 """
 
 import json
+import logging
 import os
 import random
 import re
@@ -22,6 +23,37 @@ from datetime import datetime, timezone
 from flask import Flask, request, jsonify, send_from_directory
 
 app = Flask(__name__, static_folder="static", static_url_path="")
+
+# Keep app.log / cloudflared.log small: the media-streaming endpoints fire
+# hundreds of range requests per song, which otherwise bloat the logs fast.
+logging.getLogger("werkzeug").setLevel(logging.WARNING)
+
+LOG_MAX_BYTES = 512 * 1024   # rotate once the file grows past this
+LOG_KEEP_BYTES = 128 * 1024  # newest tail kept after a trim
+
+
+def _trim_log(path: str):
+    """Keep only the last LOG_KEEP_BYTES of an append-mode log file.
+    Rewrites the same inode so writers (O_APPEND fds) keep appending."""
+    try:
+        if os.path.getsize(path) <= LOG_MAX_BYTES:
+            return
+        with open(path, "rb") as f:
+            f.seek(-LOG_KEEP_BYTES, os.SEEK_END)
+            tail = f.read()
+        marker = f"\n--- log trimmed {datetime.now(timezone.utc).isoformat(timespec='seconds')} ---\n".encode()
+        with open(path, "r+b") as f:
+            f.write(marker + tail)
+            f.truncate()
+    except OSError:
+        pass
+
+
+def _log_rotator():
+    while True:
+        time.sleep(600)
+        for name in ("app.log", "cloudflared.log"):
+            _trim_log(os.path.join(BASE_DIR, name))
 
 STREAM_DIR = os.path.expanduser("~/stream")
 NOW_AUDIO = os.path.join(STREAM_DIR, "now.m4a")
@@ -116,6 +148,24 @@ def _download_song(query: str, video_id: str | None = None):
             "-v",
         ] + _extra_args()
 
+        def _fetch_video():
+            """Runs in parallel with the audio download so the background
+            video is ready at roughly the same time as the song."""
+            video_cmd = [
+                YTDLP,
+                "-f", "bestvideo[height<=360]+bestaudio/best[height<=360]",
+                "--merge-output-format", "mp4",
+                "--force-overwrites",
+                "-o", os.path.join(STREAM_DIR, "now.%(ext)s"),
+            ] + common
+            try:
+                out = subprocess.run(video_cmd, capture_output=True, text=True, timeout=300)
+                print(f"[dial] background video returncode: {out.returncode}", flush=True)
+            except Exception as e:
+                print(f"[dial] background video failed: {e}", flush=True)
+
+        threading.Thread(target=_fetch_video, daemon=True).start()
+
         audio_cmd = [
             YTDLP,
             "-f", "bestaudio[ext=m4a]/bestaudio",
@@ -162,22 +212,6 @@ def _download_song(query: str, video_id: str | None = None):
 
         _record_play(query, _clean_title(title), dl_id)
         _set_state(status="ready", title=title, error=None)
-
-        def _fetch_video():
-            video_cmd = [
-                YTDLP,
-                "-f", "bestvideo[height<=360]+bestaudio/best[height<=360]",
-                "--merge-output-format", "mp4",
-                "--force-overwrites",
-                "-o", os.path.join(STREAM_DIR, "now.%(ext)s"),
-            ] + common
-            try:
-                out = subprocess.run(video_cmd, capture_output=True, text=True, timeout=300)
-                print(f"[dial] background video returncode: {out.returncode}", flush=True)
-            except Exception as e:
-                print(f"[dial] background video failed: {e}", flush=True)
-
-        threading.Thread(target=_fetch_video, daemon=True).start()
     except subprocess.TimeoutExpired:
         _set_state(status="error", error="Download timed out after 180s")
     except Exception as e:
@@ -354,4 +388,7 @@ def index():
 
 if __name__ == "__main__":
     os.makedirs(STREAM_DIR, exist_ok=True)
+    for name in ("app.log", "cloudflared.log"):
+        _trim_log(os.path.join(BASE_DIR, name))
+    threading.Thread(target=_log_rotator, daemon=True).start()
     app.run(host="0.0.0.0", port=8080)

@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#12100F">
 <title>Dial — personal jukebox</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
@@ -20,15 +21,22 @@
     --glow-amber:rgba(217,154,69,0.28);
   }
 
-  *{box-sizing:border-box;}
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html{ -webkit-text-size-adjust:100%; }
   html,body{margin:0;padding:0;}
+  button, input, label{ touch-action:manipulation; }
 
   body{
     min-height:100vh;
+    min-height:100svh;
     display:flex;
     align-items:flex-start;
     justify-content:center;
-    padding:64px 20px 48px;
+    padding:
+      calc(64px + env(safe-area-inset-top))
+      calc(20px + env(safe-area-inset-right))
+      calc(48px + env(safe-area-inset-bottom))
+      calc(20px + env(safe-area-inset-left));
     font-family:'Inter',sans-serif;
     color:var(--ink);
     background:
@@ -43,13 +51,18 @@
     background-size:26px 26px;
     pointer-events:none;
   }
-  .bg-video{
+  .video-stage{
     position:fixed; inset:0;
+    z-index:-2;
+    pointer-events:none;
+    background:#000;
+  }
+  .bg-video{
+    position:absolute; inset:0;
     width:100%; height:100%;
     object-fit:cover;
     opacity:0;
     transition:opacity 0.6s ease;
-    z-index:-2;
     pointer-events:none;
   }
   .bg-video.visible{ opacity:0.5; }
@@ -58,6 +71,56 @@
     background:rgba(18,16,15,0.72);
     z-index:-1;
     pointer-events:none;
+  }
+
+  /* --- Video mode: fullscreen playback --- */
+  body.video-mode{ overflow:hidden; overscroll-behavior:none; }
+  body.video-mode .video-stage{
+    z-index:60;
+    pointer-events:auto;
+  }
+  body.video-mode .bg-video.visible,
+  body.video-mode .bg-video{ opacity:1; }
+  body.video-mode .bg-shade,
+  body.video-mode header,
+  body.video-mode section.panel,
+  body.video-mode footer{ visibility:hidden; }
+  body.video-mode::before{ display:none; }
+
+  .vm-hud{
+    position:absolute; inset:0;
+    -webkit-user-select:none; user-select:none;
+    -webkit-touch-callout:none;
+  }
+  .vm-hud[hidden]{ display:none; }
+  body.video-mode .vm-hud[hidden]{ display:none; }
+  .vm-exit{
+    position:absolute;
+    top:calc(18px + env(safe-area-inset-top));
+    right:calc(18px + env(safe-area-inset-right));
+    background:rgba(18,16,15,0.55);
+    border-color:#3A342E;
+    backdrop-filter:blur(8px);
+    -webkit-backdrop-filter:blur(8px);
+  }
+  .vm-exit:not(:disabled):hover{ border-color:var(--amber); color:var(--amber); }
+  .vm-title{
+    position:absolute;
+    left:calc(18px + env(safe-area-inset-left));
+    bottom:calc(18px + env(safe-area-inset-bottom));
+    max-width:min(70vw, 520px);
+    font-family:'JetBrains Mono',monospace;
+    font-size:12px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    color:var(--ink);
+    background:rgba(18,16,15,0.55);
+    border:1px solid #3A342E;
+    border-radius:999px;
+    padding:9px 16px;
+    backdrop-filter:blur(8px);
+    -webkit-backdrop-filter:blur(8px);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   @media (prefers-reduced-motion: reduce){
     *{animation-duration:0.01ms !important; transition-duration:0.01ms !important;}
@@ -359,13 +422,23 @@
   }
   audio:not([src]){ display:none; }
 
-  .below-form{
+  .np-actions{
     display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:12px;
+    flex-direction:column;
+    align-items:stretch;
+    gap:10px;
     margin-top:16px;
-    flex-wrap:wrap;
+  }
+  .np-actions .action{ width:100%; }
+  .np-actions .auto-row{ align-self:flex-start; margin-bottom:2px; }
+  .np-btn-row{
+    display:flex;
+    gap:10px;
+  }
+  .np-btn-row .action{
+    flex:1;
+    width:auto;
+    min-width:0;
   }
   .auto-row{
     display:flex;
@@ -411,14 +484,6 @@
   }
   .auto-row input:checked ~ .auto-label{ color:var(--amber); }
 
-  .btn-cluster{
-    display:flex;
-    align-items:center;
-    gap:8px;
-    flex-wrap:wrap;
-    justify-content:flex-end;
-  }
-
   footer{
     text-align:center;
     color:var(--ink-dim);
@@ -427,18 +492,83 @@
     margin-top:24px;
   }
 
+  /* --- Phones (iPhone SE → Pro Max) --- */
   @media (max-width:480px){
-    body{ padding:40px 14px 32px; }
-    h1{ font-size:38px; }
-    .panel{ padding:24px; }
-    .dial-row{ gap:20px; }
-    form{ flex-direction:column; }
-    button.action{ width:100%; }
+    body{
+      padding:
+        calc(36px + env(safe-area-inset-top))
+        calc(14px + env(safe-area-inset-right))
+        calc(28px + env(safe-area-inset-bottom))
+        calc(14px + env(safe-area-inset-left));
+    }
+    header{ margin-bottom:30px; }
+    h1{ font-size:36px; }
+    .sub{ font-size:14px; }
+    .panel{ padding:22px 18px; border-radius:16px; }
+    .dial-row{ gap:16px; margin-bottom:22px; }
+    .dial-row .cover,
+    .dial{ width:74px; height:74px; border-radius:12px; }
+    .np-title{ font-size:17.5px; }
+    form{ flex-direction:column; gap:9px; }
+    input[type=text]{
+      /* 16px+ so iOS Safari doesn't zoom the page on focus */
+      font-size:16px;
+      padding:13px 14px;
+    }
+    button.action{
+      width:100%;
+      min-height:44px;
+      font-size:15px;
+      padding:13px 20px;
+    }
+    .np-actions{ gap:9px; margin-top:14px; }
+    .np-btn-row{ flex-wrap:wrap; gap:9px; }
+    .np-btn-row .action{
+      flex:1 1 140px;
+      width:auto;
+      min-height:44px;
+      font-size:13.5px;
+      padding:11px 10px;
+    }
+    footer{ font-size:10.5px; line-height:1.6; padding:0 6px; }
+  }
+
+  /* --- Short / landscape screens (e.g. iPhone rotated) --- */
+  @media (max-height:460px) and (orientation:landscape){
+    body{
+      align-items:center;
+      padding-top:calc(16px + env(safe-area-inset-top));
+      padding-bottom:calc(16px + env(safe-area-inset-bottom));
+    }
+    header, footer{ display:none; }
+  }
+
+  /* --- Video mode on phones: keep HUD clear of notch & home indicator --- */
+  @media (max-width:820px), (max-height:520px){
+    .vm-exit{
+      top:calc(12px + env(safe-area-inset-top));
+      right:calc(12px + env(safe-area-inset-right));
+      padding:11px 14px;
+      font-size:13px;
+    }
+    .vm-title{
+      left:calc(12px + env(safe-area-inset-left));
+      bottom:calc(12px + env(safe-area-inset-bottom));
+      max-width:min(72vw, 480px);
+      font-size:11px;
+      padding:8px 13px;
+    }
   }
 </style>
 </head>
 <body>
-<video class="bg-video" id="bgVideo" loop muted playsinline></video>
+<div class="video-stage" id="videoStage">
+  <video class="bg-video" id="bgVideo" loop muted playsinline></video>
+  <div class="vm-hud" id="vmHud" hidden>
+    <button class="action ghost vm-exit" id="vmExitBtn" type="button">Music mode &#9834;</button>
+    <div class="vm-title" id="vmTitle"></div>
+  </div>
+</div>
 <div class="bg-shade"></div>
 <div class="wrap">
 
@@ -506,7 +636,7 @@
           <path class="wave-back" d="M-200 80 q 25 -12 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 L 500 118 L -200 118 Z"></path>
           <path class="wave-front" d="M-200 88 q 25 -13 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 t 50 0 L 500 118 L -200 118 Z"></path>
         </svg>
-        <div class="voyage-msg" id="voyageMsg">hoisting the sails…</div>
+        <div class="voyage-msg" id="voyageMsg">hoisting the sails&#8230;</div>
       </div>
     </div>
 
@@ -515,20 +645,23 @@
       <button class="action" type="submit" id="playBtn">Play</button>
     </form>
 
-    <div class="below-form">
+    <div class="np-actions">
       <label class="auto-row" for="autoSim" title="When a song ends, queue a similar track based on the last one played">
         <input type="checkbox" id="autoSim" checked>
         <span class="auto-track"><span class="auto-knob"></span></span>
-        <span class="auto-label">Autoplay similar ♥</span>
+        <span class="auto-label">Autoplay similar &#9829;</span>
       </label>
-      <div class="btn-cluster">
+      <div class="np-btn-row">
         <button class="action ghost" type="button" id="nextBtn" title="Queue a similar song based on the last one played">
-          Next song ⏭
+          Next song &#9197;
         </button>
         <button class="action ghost" type="button" id="likedBtn" title="Play a random pick from your liked music">
-          From liked music ♫
+          From liked music &#9834;
         </button>
       </div>
+      <button class="action ghost" type="button" id="videoModeBtn" title="Watch the background video fullscreen" disabled>
+        Video mode &#9974;
+      </button>
     </div>
 
     <audio id="player" controls preload="none"></audio>
@@ -556,6 +689,11 @@ const player = document.getElementById('player');
 const autoSim = document.getElementById('autoSim');
 const voyage = document.getElementById('voyage');
 const voyageMsg = document.getElementById('voyageMsg');
+const videoStage = document.getElementById('videoStage');
+const vmHud = document.getElementById('vmHud');
+const vmExitBtn = document.getElementById('vmExitBtn');
+const vmTitle = document.getElementById('vmTitle');
+const videoModeBtn = document.getElementById('videoModeBtn');
 
 const VOYAGE_MSGS = [
   "hoisting the sails",
@@ -584,6 +722,76 @@ function hideVoyage(){
   voyage.classList.remove('on');
 }
 
+/* --- Video mode: fullscreen playback of the background video --- */
+let videoModeOn = false;
+
+function hasBgVideo(){
+  return !!bgVideo.getAttribute('src') && bgVideo.classList.contains('visible');
+}
+
+function updateVideoModeBtn(){
+  const ok = hasBgVideo();
+  videoModeBtn.disabled = !ok;
+  if(!ok && videoModeOn) exitVideoMode();
+}
+
+function setVmTitle(t){
+  vmTitle.textContent = t || '';
+}
+
+function enterVideoMode(){
+  if(videoModeBtn.disabled || videoModeOn) return;
+  videoModeOn = true;
+  document.body.classList.add('video-mode');
+  setVmTitle(npTitle.textContent);
+  vmHud.hidden = false;
+  if(!player.paused && bgVideo.paused && bgVideo.getAttribute('src')){
+    bgVideo.playbackRate = player.playbackRate;
+    syncBgVideo();
+    bgVideo.play().catch(()=>{});
+  }
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+  if(req){
+    try{
+      const p = req.call(el);
+      if(p && p.catch) p.catch(()=>{ /* stay in CSS immersive mode */ });
+    }catch(e){}
+  }
+}
+
+function exitVideoMode(){
+  if(!videoModeOn) return;
+  videoModeOn = false;
+  document.body.classList.remove('video-mode');
+  vmHud.hidden = true;
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if(fsEl){
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if(exit){
+      try{
+        const p = exit.call(document);
+        if(p && p.catch) p.catch(()=>{});
+      }catch(e){}
+    }
+  }
+}
+
+videoModeBtn.addEventListener('click', enterVideoMode);
+vmExitBtn.addEventListener('click', exitVideoMode);
+/* tap anywhere in video mode to show/hide the HUD (iOS has no element fullscreen) */
+videoStage.addEventListener('click', (e)=>{
+  if(!videoModeOn) return;
+  if(e.target === vmExitBtn || vmExitBtn.contains(e.target)) return;
+  vmHud.hidden = !vmHud.hidden;
+});
+['fullscreenchange','webkitfullscreenchange'].forEach(ev=>{
+  document.addEventListener(ev, ()=>{
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if(!fsEl && videoModeOn) exitVideoMode();
+  });
+});
+
 let pollTimer = null;
 let lastReadyQuery = null;
 let currentTitle = null;
@@ -595,18 +803,20 @@ function tryLoadBgVideo(){
   if(bgTimer) clearInterval(bgTimer);
   bgVideo.pause();
   bgVideo.removeAttribute('src');
-  bgTimer = setInterval(async ()=>{
+  const poll = async ()=>{
     try{
       const r = await fetch('/stream/now.mp4', {method:'HEAD'});
-      if(r.ok){
-        clearInterval(bgTimer);
-        bgTimer = null;
-        bgVideo.src = '/stream/now.mp4?t=' + Date.now();
-        bgVideo.classList.add('visible');
-        if(!player.paused) bgVideo.play().catch(()=>{});
-      }
+      if(!r.ok || bgTimer === null) return; // aborted or superseded
+      clearInterval(bgTimer);
+      bgTimer = null;
+      bgVideo.src = '/stream/now.mp4?t=' + Date.now();
+      bgVideo.classList.add('visible');
+      updateVideoModeBtn();
+      if(!player.paused) bgVideo.play().catch(()=>{});
     }catch(e){}
-  }, 4000);
+  };
+  poll();                    // first check right away
+  bgTimer = setInterval(poll, 1000);
 }
 
 function primeAudio(){
@@ -640,13 +850,14 @@ player.addEventListener('canplay', ()=>{
 function syncBgVideo(){
   if(!bgVideo.src || !isFinite(bgVideo.duration) || !player.duration) return;
   const target = player.currentTime % bgVideo.duration;
-  if(Math.abs(bgVideo.currentTime - target) > 0.6){
+  if(Math.abs(bgVideo.currentTime - target) > 0.3){
     try{ bgVideo.currentTime = target; }catch(e){}
   }
 }
 
 player.addEventListener('timeupdate', syncBgVideo);
 player.addEventListener('seeked', syncBgVideo);
+bgVideo.addEventListener('loadedmetadata', syncBgVideo);
 
 function setStatus(status, title, errorMsg, query){
   currentStatus = status;
@@ -669,6 +880,8 @@ function setStatus(status, title, errorMsg, query){
     bgVideo.pause();
     bgVideo.removeAttribute('src');
     bgVideo.load();
+    updateVideoModeBtn();
+    exitVideoMode();
   } else if(status === 'downloading'){
     npStatus.textContent = 'Fetching';
     npTitle.textContent = query || '…';
@@ -693,6 +906,7 @@ function setStatus(status, title, errorMsg, query){
     cover.src = '/stream/now.jpg?t=' + Date.now();
     cover.classList.remove('hidden');
     cover.onerror = ()=>{ cover.classList.add('hidden'); };
+    setVmTitle(title || query || '');
     tryLoadBgVideo();
   } else if(status === 'error'){
     npStatus.textContent = 'Couldn\u2019t fetch that';
